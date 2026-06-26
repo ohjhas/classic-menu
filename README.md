@@ -1,0 +1,129 @@
+# Menú Clásico para LXPanel
+
+Plugin nativo de LXPanel que agrega un botón de inicio estilo Windows XP/7 al panel de LXDE. Hecho para tener un lanzador familiar, funcional y liviano, sin depender de menús externos ni frameworks pesados. Escrito en C puro con GTK3.
+
+---
+
+## Características
+
+### Apariencia
+- Botón en el panel con el ícono `start-here` del tema activo, o uno personalizado (PNG, SVG, XPM)
+- Ventana emergente con el fondo del tema GTK3, esquinas redondeadas y área izquierda en tono ligeramente distinto
+- Se adapta automáticamente a temas claros y oscuros
+
+### Abrir y cerrar el menú
+- **Clic** en el botón del panel abre y cierra el menú
+- **Tecla Super (⊞)** también abre y cierra (activable/desactivable en ajustes)
+- **Escape** cierra el menú desde el teclado
+
+### Organización
+- Columna izquierda: categorías (Internet, Multimedia, Oficina, Gráficos, etc.) con sus íconos
+- Clic en una categoría muestra sus aplicaciones a la derecha
+- Botón **Todas las apps** para ver la lista completa en orden alfabético
+- Columna derecha: accesos directos a Carpeta personal, Documentos, Imágenes, Música, Vídeos y Descargas
+
+### Buscador
+- Campo de búsqueda en la parte superior, filtra por nombre y descripción en tiempo real
+- **Enter** lanza la primera coincidencia · **↓** y **↑** para navegar resultados
+
+### Favoritos
+- Botón **Favoritos** en el pie del menú
+- Clic derecho sobre cualquier aplicación para agregarla o quitarla de favoritos
+
+### Clic derecho en cualquier aplicación
+Muestra tres opciones:
+1. **Propiedades** — información del archivo .desktop vía PCManFM
+2. **Añadir al escritorio** — crea un acceso directo en el Escritorio
+3. **Agregar / Quitar de favoritos**
+
+### Ejecutar
+- Enlace **Ejecutar...** en la columna derecha
+- Abre un diálogo para escribir y ejecutar cualquier comando
+
+### Ajustes
+Clic derecho en el botón del panel → **Configurar**:
+- Cambiar el ícono del botón del panel
+- Activar o desactivar el atajo de teclado con la tecla Super
+
+---
+
+## Instalación (precompilado)
+
+Copiar `classic-menu.so` al directorio de plugins de LXPanel:
+
+```bash
+sudo cp classic-menu.so $(pkg-config --variable=pluginsdir lxpanel)
+```
+
+Si no tienes `pkg-config`, la ruta habitual en sistemas x86_64 es:
+```
+/usr/lib/x86_64-linux-gnu/lxpanel/plugins/
+```
+
+Reiniciar el panel para que detecte el plugin:
+
+```bash
+killall lxpanel; lxpanel --profile LXDE &
+```
+
+Luego agregar el plugin desde la interfaz:
+
+1. Click derecho en cualquier parte vacía del panel
+2. **Agregar / Quitar elementos del panel**
+3. Click en **Agregar**
+4. Seleccionar **Menú Clásico** de la lista
+5. Click **Agregar** → **Cerrar**
+
+Para cambiar la posición del botón en el panel, en ese mismo diálogo seleccionar **Menú Clásico** y usar los botones **↑ Subir** y **↓ Bajar** para acomodarlo donde se quiera.
+
+---
+
+## Compilar desde código fuente
+
+El código fuente es compatible con arquitecturas **amd64 y i386** (32 bits).
+
+### Dependencias
+
+Se necesitan estos paquetes:
+
+| Paquete | Disponible en repos |
+|---|---|
+| `build-essential` | Sí |
+| `libgtk-3-dev` | Sí |
+| `libfm-dev` | Sí (dep transitiva de lxpanel) |
+| `libfm-gtk3-dev` | Sí |
+| `lxpanel-dev` | **No** — incluido en `deps/` |
+
+**En amd64** — los paquetes ya están en `deps/`:
+
+```bash
+sudo dpkg -i deps/*.deb
+sudo apt-get install -f
+```
+
+**En i386 (32 bits)** — instalar desde repos y compilar `lxpanel-dev` desde fuente:
+
+```bash
+sudo apt install build-essential pkg-config libgtk-3-dev libfm-dev libfm-gtk3-dev
+sudo apt build-dep lxpanel
+mkdir -p ~/build/lxpanel && cd ~/build/lxpanel
+apt-get source lxpanel
+cd lxpanel-*/
+dpkg-buildpackage -b -uc -us
+sudo dpkg -i ../lxpanel-dev_*.deb
+```
+
+### Compilar e instalar
+
+```bash
+make
+sudo make install
+```
+
+### Desinstalar
+
+```bash
+sudo rm $(pkg-config --variable=pluginsdir lxpanel)/classic-menu.so
+```
+
+Quitar también el bloque `Plugin { type = classic-menu ... }` del archivo de configuración del panel.
