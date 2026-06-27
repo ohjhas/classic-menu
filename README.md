@@ -18,9 +18,13 @@ Plugin nativo de LXPanel que agrega un botón de inicio estilo Windows XP/7 al p
 
 ### Organización
 - Columna izquierda: categorías (Internet, Multimedia, Oficina, Gráficos, etc.) con sus íconos
-- Clic en una categoría muestra sus aplicaciones a la derecha
+- **Pasar el mouse** sobre una categoría muestra sus aplicaciones a la derecha sin necesidad de hacer clic
+- Al mover el mouse fuera de las categorías y las apps, el panel derecho vuelve a los accesos directos automáticamente
 - Botón **Todas las apps** para ver la lista completa en orden alfabético
 - Columna derecha: accesos directos a Carpeta personal, Documentos, Imágenes, Música, Vídeos y Descargas
+
+### Descripción de aplicaciones
+- Al mantener el mouse sobre una aplicación se muestra su descripción en un tooltip
 
 ### Buscador
 - Campo de búsqueda en la parte superior, filtra por nombre y descripción en tiempo real
