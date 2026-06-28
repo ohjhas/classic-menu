@@ -51,6 +51,8 @@ typedef struct {
     gint         super_pressed_kc;
     guint32      super_press_time;
     guint        leave_timer;
+    guint        refresh_timer;
+    GList       *monitors;
 } CM;
 
 static gchar *config_file(const gchar *name)
@@ -755,6 +757,94 @@ static gint cmp_cats_alpha(gconstpointer a, gconstpointer b)
     return g_utf8_collate((*(const Cat **)a)->label, (*(const Cat **)b)->label);
 }
 
+static void populate_cats_lb(CM *cm)
+{
+    GtkIconTheme *th = gtk_icon_theme_get_default();
+    GPtrArray *sorted_cats = g_ptr_array_new();
+    for (gint i = 0; CATS[i].key; i++)
+        if (g_hash_table_contains(cm->apps_by_cat, CATS[i].key))
+            g_ptr_array_add(sorted_cats, (gpointer)&CATS[i]);
+    g_ptr_array_sort(sorted_cats, cmp_cats_alpha);
+    for (guint ci = 0; ci < sorted_cats->len; ci++) {
+        const Cat *cat = g_ptr_array_index(sorted_cats, ci);
+        GtkWidget *row = gtk_list_box_row_new();
+        GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+        gtk_container_set_border_width(GTK_CONTAINER(box), 4);
+        gtk_box_pack_start(GTK_BOX(box), make_icon_image(th, cat->icon, 20), FALSE, FALSE, 0);
+        GtkWidget *lbl = gtk_label_new(cat->label);
+        gtk_label_set_xalign(GTK_LABEL(lbl), 0.0);
+        gtk_box_pack_start(GTK_BOX(box), lbl, TRUE, TRUE, 0);
+        gtk_container_add(GTK_CONTAINER(row), box);
+        g_object_set_data(G_OBJECT(row), "cat-key", (gpointer)cat->key);
+        gtk_list_box_insert(GTK_LIST_BOX(cm->cats_lb), row, -1);
+    }
+    g_ptr_array_free(sorted_cats, TRUE);
+    gtk_widget_show_all(cm->cats_lb);
+}
+
+static void populate_all_lb(CM *cm)
+{
+    for (GList *it = cm->all_apps; it; it = it->next)
+        gtk_list_box_insert(GTK_LIST_BOX(cm->all_lb),
+                            make_app_row(G_APP_INFO(it->data), 22, cm), -1);
+    gtk_widget_show_all(cm->all_lb);
+}
+
+static gboolean do_refresh_apps(gpointer data)
+{
+    CM *cm = (CM *)data;
+    cm->refresh_timer = 0;
+
+    g_list_free_full(cm->all_apps, g_object_unref);
+    cm->all_apps = NULL;
+    g_hash_table_destroy(cm->apps_by_cat);
+    cm->apps_by_cat = NULL;
+    build_app_data(cm);
+
+    reset_view(cm);
+    clear_listbox(GTK_LIST_BOX(cm->cats_lb));
+    populate_cats_lb(cm);
+    clear_listbox(GTK_LIST_BOX(cm->all_lb));
+    populate_all_lb(cm);
+    refresh_favorites(cm);
+
+    return G_SOURCE_REMOVE;
+}
+
+static void on_apps_dir_changed(GFileMonitor *mon, GFile *file, GFile *other,
+                                GFileMonitorEvent ev, gpointer data)
+{
+    (void)mon; (void)file; (void)other;
+    if (ev != G_FILE_MONITOR_EVENT_CREATED &&
+        ev != G_FILE_MONITOR_EVENT_DELETED &&
+        ev != G_FILE_MONITOR_EVENT_RENAMED)
+        return;
+    CM *cm = (CM *)data;
+    if (cm->refresh_timer) g_source_remove(cm->refresh_timer);
+    cm->refresh_timer = g_timeout_add(1500, do_refresh_apps, cm);
+}
+
+static void setup_monitors(CM *cm)
+{
+    const gchar * const *sysdirs = g_get_system_data_dirs();
+    GPtrArray *dirs = g_ptr_array_new();
+    g_ptr_array_add(dirs, g_build_filename(g_get_user_data_dir(), "applications", NULL));
+    for (gint i = 0; sysdirs[i]; i++)
+        g_ptr_array_add(dirs, g_build_filename(sysdirs[i], "applications", NULL));
+
+    for (guint i = 0; i < dirs->len; i++) {
+        GFile *gf = g_file_new_for_path((gchar *)dirs->pdata[i]);
+        GFileMonitor *mon = g_file_monitor_directory(gf, G_FILE_MONITOR_NONE, NULL, NULL);
+        g_object_unref(gf);
+        if (mon) {
+            g_signal_connect(mon, "changed", G_CALLBACK(on_apps_dir_changed), cm);
+            cm->monitors = g_list_prepend(cm->monitors, mon);
+        }
+        g_free(dirs->pdata[i]);
+    }
+    g_ptr_array_free(dirs, TRUE);
+}
+
 static gboolean on_search_key_press(GtkWidget *w, GdkEventKey *ev, gpointer ud)
 {
     (void)w;
@@ -932,25 +1022,8 @@ static GtkWidget *build_popup(CM *cm)
     g_signal_connect(cm->cats_lb, "motion-notify-event", G_CALLBACK(on_cats_motion), cm);
     g_signal_connect(cm->cats_lb, "leave-notify-event",  G_CALLBACK(on_cats_leave),  cm);
     GtkIconTheme *th = gtk_icon_theme_get_default();
-    GPtrArray *sorted_cats = g_ptr_array_new();
-    for (gint i = 0; CATS[i].key; i++)
-        if (g_hash_table_contains(cm->apps_by_cat, CATS[i].key))
-            g_ptr_array_add(sorted_cats, (gpointer)&CATS[i]);
-    g_ptr_array_sort(sorted_cats, cmp_cats_alpha);
-    for (guint ci = 0; ci < sorted_cats->len; ci++) {
-        const Cat *cat = g_ptr_array_index(sorted_cats, ci);
-        GtkWidget *row = gtk_list_box_row_new();
-        GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-        gtk_container_set_border_width(GTK_CONTAINER(box), 4);
-        gtk_box_pack_start(GTK_BOX(box), make_icon_image(th, cat->icon, 20), FALSE, FALSE, 0);
-        GtkWidget *lbl = gtk_label_new(cat->label);
-        gtk_label_set_xalign(GTK_LABEL(lbl), 0.0);
-        gtk_box_pack_start(GTK_BOX(box), lbl, TRUE, TRUE, 0);
-        gtk_container_add(GTK_CONTAINER(row), box);
-        g_object_set_data(G_OBJECT(row), "cat-key", (gpointer)cat->key);
-        gtk_list_box_insert(GTK_LIST_BOX(cm->cats_lb), row, -1);
-    }
-    g_ptr_array_free(sorted_cats, TRUE);
+    (void)th;
+    populate_cats_lb(cm);
     gtk_container_add(GTK_CONTAINER(cats_scroll), cm->cats_lb);
     gtk_stack_add_named(GTK_STACK(cm->left_stack), cats_scroll, "cats");
 
@@ -963,9 +1036,7 @@ static GtkWidget *build_popup(CM *cm)
     g_signal_connect(cm->all_lb, "row-activated",      G_CALLBACK(on_app_activated),      cm);
     g_signal_connect(cm->all_lb, "button-press-event", G_CALLBACK(on_listbox_right_click), cm);
     g_signal_connect(cm->all_lb, "key-press-event",    G_CALLBACK(on_allbox_key_press),    cm);
-    for (GList *it = cm->all_apps; it; it = it->next)
-        gtk_list_box_insert(GTK_LIST_BOX(cm->all_lb),
-                            make_app_row(G_APP_INFO(it->data), 22, cm), -1);
+    populate_all_lb(cm);
     gtk_container_add(GTK_CONTAINER(all_scroll), cm->all_lb);
     gtk_stack_add_named(GTK_STACK(cm->left_stack), all_scroll, "all");
     gtk_stack_set_visible_child_name(GTK_STACK(cm->left_stack), "cats");
@@ -1212,6 +1283,15 @@ static void cm_free(gpointer data)
         g_source_remove(cm->leave_timer);
         cm->leave_timer = 0;
     }
+    if (cm->refresh_timer) {
+        g_source_remove(cm->refresh_timer);
+        cm->refresh_timer = 0;
+    }
+    for (GList *m = cm->monitors; m; m = m->next) {
+        g_file_monitor_cancel(G_FILE_MONITOR(m->data));
+        g_object_unref(G_FILE_MONITOR(m->data));
+    }
+    g_list_free(cm->monitors);
     ungrab_super(cm);
     if (cm->popup)       gtk_widget_destroy(cm->popup);
     if (cm->all_apps)    g_list_free_full(cm->all_apps, g_object_unref);
@@ -1262,6 +1342,7 @@ static GtkWidget *cm_constructor(LXPanel *panel, config_setting_t *settings)
 
     cm->popup = build_popup(cm);
     refresh_favorites(cm);
+    setup_monitors(cm);
     if (cm->hotkey_enabled) grab_super(cm);
 
     lxpanel_plugin_set_data(cm->panel_btn, cm, cm_free);

@@ -23,6 +23,9 @@ Plugin nativo de LXPanel que agrega un botón de inicio estilo Windows XP/7 al p
 - Botón **Todas las apps** para ver la lista completa en orden alfabético
 - Columna derecha: accesos directos a Carpeta personal, Documentos, Imágenes, Música, Vídeos y Descargas
 
+### Se actualiza solo
+- Si instalás o desinstalás un programa, el menú lo detecta automáticamente y se actualiza en segundos, sin necesidad de reiniciar el panel
+
 ### Descripción de aplicaciones
 - Al mantener el mouse sobre una aplicación se muestra su descripción en un tooltip
 
