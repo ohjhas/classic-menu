@@ -56,17 +56,29 @@ Clic derecho en el botón del panel → **Configurar**:
 
 ---
 
+## Idioma
+
+La interfaz del menú está en **español**. Los nombres y descripciones de las aplicaciones aparecen en el idioma que cada programa tenga configurado para tu sistema. Los nombres de las categorías (Internet, Multimedia, etc.) también se adaptan al idioma del sistema si el paquete `gnome-menus` tiene traducción disponible para ese idioma.
+
+---
+
 ## Instalación (precompilado)
 
-Copiar `classic-menu.so` al directorio de plugins de LXPanel:
+Copiar `classic-menu.so` al directorio de plugins de LXPanel.
 
+**En sistemas x86_64 (64 bits):**
+```bash
+sudo cp classic-menu.so /usr/lib/x86_64-linux-gnu/lxpanel/plugins/
+```
+
+**En sistemas i386 (32 bits):**
+```bash
+sudo cp classic-menu.so /usr/lib/i386-linux-gnu/lxpanel/plugins/
+```
+
+Si tenés `pkg-config` podés detectar la ruta automáticamente:
 ```bash
 sudo cp classic-menu.so $(pkg-config --variable=pluginsdir lxpanel)
-```
-
-Si no tienes `pkg-config`, la ruta habitual en sistemas x86_64 es:
-```
-/usr/lib/x86_64-linux-gnu/lxpanel/plugins/
 ```
 
 Reiniciar el panel para que detecte el plugin:
