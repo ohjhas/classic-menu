@@ -19,9 +19,10 @@ Plugin nativo de LXPanel que agrega un botón de inicio estilo Windows XP/7 al p
 ### Organización
 - Columna izquierda: categorías (Internet, Multimedia, Oficina, Gráficos, etc.) con sus íconos
 - **Pasar el mouse** sobre una categoría muestra sus aplicaciones a la derecha sin necesidad de hacer clic
-- Al mover el mouse fuera de las categorías y las apps, el panel derecho vuelve a los accesos directos automáticamente
+- Al pasar el mouse sobre una app, se resalta para indicar cuál vas a abrir
+- Al mover el mouse fuera del área, el panel derecho vuelve a los accesos directos automáticamente
 - Botón **Todas las apps** para ver la lista completa en orden alfabético
-- Columna derecha: accesos directos a Carpeta personal, Documentos, Imágenes, Música, Vídeos y Descargas
+- Columna derecha: botón **Favoritos** arriba y accesos directos a carpetas debajo
 
 ### Se actualiza solo
 - Si instalás o desinstalás un programa, el menú lo detecta automáticamente y se actualiza en segundos, sin necesidad de reiniciar el panel
@@ -34,7 +35,8 @@ Plugin nativo de LXPanel que agrega un botón de inicio estilo Windows XP/7 al p
 - **Enter** lanza la primera coincidencia · **↓** y **↑** para navegar resultados
 
 ### Favoritos
-- Botón **Favoritos** en el pie del menú
+- Botón **Favoritos** en la parte superior de la columna derecha
+- Pasar el mouse sobre el botón muestra la lista sin necesidad de hacer clic
 - Clic derecho sobre cualquier aplicación para agregarla o quitarla de favoritos
 
 ### Clic derecho en cualquier aplicación
@@ -44,7 +46,7 @@ Muestra tres opciones:
 3. **Agregar / Quitar de favoritos**
 
 ### Ejecutar
-- Enlace **Ejecutar...** en la columna derecha
+- Botón **Ejecutar...** en el pie del menú, a la izquierda
 - Abre un diálogo para escribir y ejecutar cualquier comando
 
 ### Ajustes

@@ -14,16 +14,16 @@
 typedef struct { const gchar *key, *label, *icon; } Cat;
 static const Cat CATS[] = {
     { "Network",     "Internet",     "applications-internet"    },
-    { "AudioVideo",  "Multimedia",   "applications-multimedia"  },
-    { "Development", "Desarrollo",   "applications-development" },
-    { "Office",      "Oficina",      "applications-office"      },
-    { "Graphics",    "Gráficos",     "applications-graphics"    },
-    { "Game",        "Juegos",       "applications-games"       },
-    { "Education",   "Educación",    "applications-education"   },
-    { "Science",     "Ciencia",      "applications-science"     },
-    { "Settings",    "Preferencias", "preferences-system"       },
-    { "System",      "Sistema",      "applications-system"      },
-    { "Utility",     "Herramientas", "applications-utilities"   },
+    { "AudioVideo",  "Sound & Video","applications-multimedia"  },
+    { "Development", "Programming",  "applications-development" },
+    { "Office",      "Office",       "applications-office"      },
+    { "Graphics",    "Graphics",     "applications-graphics"    },
+    { "Game",        "Games",        "applications-games"       },
+    { "Education",   "Education",    "applications-education"   },
+    { "Science",     "Science",      "applications-science"     },
+    { "Settings",    "Preferences",  "preferences-system"       },
+    { "System",      "System Tools", "applications-system"      },
+    { "Utility",     "Accessories",  "applications-utilities"   },
     { NULL, NULL, NULL }
 };
 
@@ -39,7 +39,9 @@ typedef struct {
     GtkWidget   *all_lb;
     GtkWidget   *right_stack;
     GtkWidget   *cat_apps_lb;
+    GtkWidget   *catapps_scroll;
     GtkWidget   *favorites_lb;
+    GtkWidget   *fav_scroll;
     GtkWidget   *fav_btn;
     GHashTable  *apps_by_cat;
     GList       *all_apps;
@@ -52,6 +54,7 @@ typedef struct {
     guint32      super_press_time;
     guint        leave_timer;
     guint        refresh_timer;
+    gboolean     inhibit_reset;
     GList       *monitors;
 } CM;
 
@@ -159,6 +162,7 @@ static GdkPixbuf *load_app_icon(GAppInfo *info, gint sz)
 static void refresh_favorites(CM *cm);
 static void hide_popup(CM *cm);
 static void on_fav_btn_clicked(GtkButton *btn, gpointer ud);
+static gboolean reset_to_shortcuts_cb(gpointer ud);
 static gboolean on_panel_btn_press(GtkWidget *widget, GdkEventButton *ev, gpointer ud);
 static void on_ctx_menu_hide(GtkWidget *menu, gpointer ud);
 static gboolean do_pointer_grab(gpointer data);
@@ -239,11 +243,14 @@ static void on_ctx_menu_hide(GtkWidget *menu, gpointer ud)
     CM *cm = (CM *)ud;
     if (gtk_widget_get_visible(cm->popup))
         g_idle_add(do_pointer_grab, cm);
+    else
+        cm->inhibit_reset = FALSE;
 }
 
 static void show_app_context_menu(CM *cm, GAppInfo *info, GdkEventButton *ev)
 {
     GdkDisplay *dpy = gtk_widget_get_display(cm->popup);
+    cm->inhibit_reset = TRUE;
     gdk_seat_ungrab(gdk_display_get_default_seat(dpy));
 
     gboolean fav = is_favorite(cm, g_app_info_get_id(info));
@@ -283,8 +290,8 @@ static void clear_listbox(GtkListBox *lb)
 static GtkWidget *make_app_row(GAppInfo *info, gint icon_sz, CM *cm)
 {
     GtkWidget *row = gtk_list_box_row_new();
-    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-    gtk_container_set_border_width(GTK_CONTAINER(box), 3);
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_container_set_border_width(GTK_CONTAINER(box), 4);
     GdkPixbuf *pb = load_app_icon(info, icon_sz);
     GtkWidget *img = pb ? gtk_image_new_from_pixbuf(pb)
                         : gtk_image_new_from_icon_name("application-x-executable", GTK_ICON_SIZE_MENU);
@@ -351,7 +358,7 @@ static void refresh_favorites(CM *cm)
     for (GList *it = cm->all_apps; it; it = it->next) {
         GAppInfo *info = G_APP_INFO(it->data);
         if (!is_favorite(cm, g_app_info_get_id(info))) continue;
-        gtk_list_box_insert(GTK_LIST_BOX(cm->favorites_lb), make_app_row(info, 18, cm), -1);
+        gtk_list_box_insert(GTK_LIST_BOX(cm->favorites_lb), make_app_row(info, 20, cm), -1);
         any = TRUE;
     }
     if (!any) {
@@ -400,14 +407,15 @@ static void reset_view(CM *cm)
 static gboolean do_pointer_grab(gpointer data)
 {
     CM *cm = (CM *)data;
-    if (!gtk_widget_get_visible(cm->popup)) return G_SOURCE_REMOVE;
+    if (!gtk_widget_get_visible(cm->popup)) { cm->inhibit_reset = FALSE; return G_SOURCE_REMOVE; }
     GdkWindow *gdk_win = gtk_widget_get_window(cm->popup);
     if (!gdk_win) return G_SOURCE_CONTINUE;
     GdkSeat *seat = gdk_display_get_default_seat(gdk_window_get_display(gdk_win));
     GdkGrabStatus st = gdk_seat_grab(seat, gdk_win,
                   GDK_SEAT_CAPABILITY_ALL_POINTING | GDK_SEAT_CAPABILITY_KEYBOARD,
                   TRUE, NULL, NULL, NULL, NULL);
-    return (st == GDK_GRAB_SUCCESS) ? G_SOURCE_REMOVE : G_SOURCE_CONTINUE;
+    if (st == GDK_GRAB_SUCCESS) { cm->inhibit_reset = FALSE; return G_SOURCE_REMOVE; }
+    return G_SOURCE_CONTINUE;
 }
 
 static void show_popup(CM *cm)
@@ -567,6 +575,39 @@ static void on_fav_btn_clicked(GtkButton *btn, gpointer ud)
     }
 }
 
+static gboolean on_fav_enter(GtkWidget *w, GdkEventCrossing *ev, gpointer ud)
+{
+    (void)w;
+    if (ev->detail == GDK_NOTIFY_INFERIOR) return FALSE;
+    CM *cm = (CM *)ud;
+    if (cm->leave_timer) {
+        g_source_remove(cm->leave_timer);
+        cm->leave_timer = 0;
+    }
+    if (!cm->showing_favorites && !cm->showing_all) {
+        cm->showing_favorites = TRUE;
+        cm->sel_cat = NULL;
+        gtk_list_box_unselect_all(GTK_LIST_BOX(cm->cats_lb));
+        g_signal_handlers_block_by_func(cm->fav_btn, on_fav_btn_clicked, cm);
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(cm->fav_btn), TRUE);
+        g_signal_handlers_unblock_by_func(cm->fav_btn, on_fav_btn_clicked, cm);
+        refresh_favorites(cm);
+        gtk_stack_set_visible_child_name(GTK_STACK(cm->right_stack), "favorites");
+    }
+    return FALSE;
+}
+
+static gboolean on_fav_leave(GtkWidget *w, GdkEventCrossing *ev, gpointer ud)
+{
+    (void)w;
+    if (ev->detail == GDK_NOTIFY_INFERIOR) return FALSE;
+    CM *cm = (CM *)ud;
+    if (cm->inhibit_reset) return FALSE;
+    if (cm->showing_favorites && !cm->leave_timer)
+        cm->leave_timer = g_timeout_add(200, reset_to_shortcuts_cb, cm);
+    return FALSE;
+}
+
 static void on_shortcut_clicked(GtkButton *btn, gpointer ud)
 {
     CM *cm = (CM *)ud;
@@ -585,9 +626,9 @@ static GtkWidget *make_shortcut_btn(GtkIconTheme *th, const gchar *label,
     GtkWidget *btn = gtk_button_new();
     gtk_button_set_relief(GTK_BUTTON(btn), GTK_RELIEF_NONE);
     gtk_widget_set_halign(btn, GTK_ALIGN_FILL);
-    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-    gtk_container_set_border_width(GTK_CONTAINER(box), 2);
-    gtk_box_pack_start(GTK_BOX(box), make_icon_image(th, icon_name, 18), FALSE, FALSE, 0);
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_container_set_border_width(GTK_CONTAINER(box), 4);
+    gtk_box_pack_start(GTK_BOX(box), make_icon_image(th, icon_name, 20), FALSE, FALSE, 0);
     GtkWidget *lbl = gtk_label_new(label);
     gtk_label_set_xalign(GTK_LABEL(lbl), 0.0);
     gtk_box_pack_start(GTK_BOX(box), lbl, TRUE, TRUE, 0);
@@ -651,24 +692,6 @@ static GtkWidget *build_right_shortcuts(CM *cm)
             g_free(uri);
         }
     }
-
-    GtkWidget *sep = gtk_separator_new(GTK_ORIENTATION_HORIZONTAL);
-    gtk_widget_set_margin_top(sep, 4);
-    gtk_widget_set_margin_bottom(sep, 2);
-    gtk_box_pack_start(GTK_BOX(vbox), sep, FALSE, FALSE, 0);
-
-    GtkWidget *run_btn = gtk_button_new();
-    gtk_button_set_relief(GTK_BUTTON(run_btn), GTK_RELIEF_NONE);
-    gtk_widget_set_halign(run_btn, GTK_ALIGN_FILL);
-    GtkWidget *run_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-    gtk_container_set_border_width(GTK_CONTAINER(run_box), 2);
-    gtk_box_pack_start(GTK_BOX(run_box), make_icon_image(th, "system-run", 18), FALSE, FALSE, 0);
-    GtkWidget *run_lbl = gtk_label_new("Ejecutar...");
-    gtk_label_set_xalign(GTK_LABEL(run_lbl), 0.0);
-    gtk_box_pack_start(GTK_BOX(run_box), run_lbl, TRUE, TRUE, 0);
-    gtk_container_add(GTK_CONTAINER(run_btn), run_box);
-    g_signal_connect(run_btn, "clicked", G_CALLBACK(on_run_clicked), cm);
-    gtk_box_pack_start(GTK_BOX(vbox), run_btn, FALSE, FALSE, 0);
 
     return vbox;
 }
@@ -771,7 +794,7 @@ static void populate_cats_lb(CM *cm)
         GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
         gtk_container_set_border_width(GTK_CONTAINER(box), 4);
         gtk_box_pack_start(GTK_BOX(box), make_icon_image(th, cat->icon, 20), FALSE, FALSE, 0);
-        GtkWidget *lbl = gtk_label_new(cat->label);
+        GtkWidget *lbl = gtk_label_new(g_dgettext("gnome-menus-3.0", cat->label));
         gtk_label_set_xalign(GTK_LABEL(lbl), 0.0);
         gtk_box_pack_start(GTK_BOX(box), lbl, TRUE, TRUE, 0);
         gtk_container_add(GTK_CONTAINER(row), box);
@@ -786,7 +809,7 @@ static void populate_all_lb(CM *cm)
 {
     for (GList *it = cm->all_apps; it; it = it->next)
         gtk_list_box_insert(GTK_LIST_BOX(cm->all_lb),
-                            make_app_row(G_APP_INFO(it->data), 22, cm), -1);
+                            make_app_row(G_APP_INFO(it->data), 20, cm), -1);
     gtk_widget_show_all(cm->all_lb);
 }
 
@@ -902,28 +925,64 @@ static gboolean on_allbox_key_press(GtkWidget *w, GdkEventKey *ev, gpointer ud)
     return FALSE;
 }
 
+static gboolean pointer_inside(GtkWidget *w)
+{
+    if (!w || !gtk_widget_get_realized(w)) return FALSE;
+    GdkWindow *win = gtk_widget_get_window(w);
+    if (!win) return FALSE;
+    GdkDevice *ptr = gdk_seat_get_pointer(
+        gdk_display_get_default_seat(gdk_window_get_display(win)));
+    gint mx, my;
+    gdk_device_get_position(ptr, NULL, &mx, &my);
+    GtkAllocation a;
+    gtk_widget_get_allocation(w, &a);
+    gint ox, oy;
+    gdk_window_get_origin(win, &ox, &oy);
+    return mx >= ox && my >= oy && mx < ox + a.width && my < oy + a.height;
+}
+
 static gboolean reset_to_shortcuts_cb(gpointer ud)
 {
     CM *cm = (CM *)ud;
     cm->leave_timer = 0;
-    if (cm->showing_all || cm->showing_favorites) return G_SOURCE_REMOVE;
+    if (cm->showing_all) return G_SOURCE_REMOVE;
+    if (pointer_inside(cm->cats_lb) ||
+        pointer_inside(cm->catapps_scroll) ||
+        pointer_inside(cm->fav_btn) ||
+        pointer_inside(cm->fav_scroll)) {
+        cm->leave_timer = g_timeout_add(200, reset_to_shortcuts_cb, cm);
+        return G_SOURCE_REMOVE;
+    }
     cm->sel_cat = NULL;
+    cm->showing_favorites = FALSE;
     gtk_list_box_unselect_all(GTK_LIST_BOX(cm->cats_lb));
     gtk_stack_set_visible_child_name(GTK_STACK(cm->right_stack), "shortcuts");
+    if (cm->fav_btn) {
+        g_signal_handlers_block_by_func(cm->fav_btn, on_fav_btn_clicked, cm);
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(cm->fav_btn), FALSE);
+        g_signal_handlers_unblock_by_func(cm->fav_btn, on_fav_btn_clicked, cm);
+    }
     return G_SOURCE_REMOVE;
 }
 
 static gboolean on_cats_motion(GtkWidget *w, GdkEventMotion *ev, gpointer ud)
 {
     CM *cm = (CM *)ud;
-    if (cm->showing_all || cm->showing_favorites) return FALSE;
+    if (cm->showing_all) return FALSE;
     GtkListBoxRow *row = gtk_list_box_get_row_at_y(GTK_LIST_BOX(w), (gint)ev->y);
     if (!row) return FALSE;
     const gchar *key = g_object_get_data(G_OBJECT(row), "cat-key");
-    if (!key || key == cm->sel_cat) return FALSE;
+    if (!key) return FALSE;
     if (cm->leave_timer) {
         g_source_remove(cm->leave_timer);
         cm->leave_timer = 0;
+    }
+    if (key == cm->sel_cat && !cm->showing_favorites) return FALSE;
+    if (cm->showing_favorites) {
+        cm->showing_favorites = FALSE;
+        g_signal_handlers_block_by_func(cm->fav_btn, on_fav_btn_clicked, cm);
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(cm->fav_btn), FALSE);
+        g_signal_handlers_unblock_by_func(cm->fav_btn, on_fav_btn_clicked, cm);
     }
     cm->sel_cat = key;
     populate_cat_apps(cm, key);
@@ -937,7 +996,7 @@ static gboolean on_cats_leave(GtkWidget *w, GdkEventCrossing *ev, gpointer ud)
     (void)w;
     if (ev->detail == GDK_NOTIFY_INFERIOR) return FALSE;
     CM *cm = (CM *)ud;
-    if (cm->showing_all || cm->showing_favorites) return FALSE;
+    if (cm->showing_all || cm->inhibit_reset) return FALSE;
     if (!cm->leave_timer)
         cm->leave_timer = g_timeout_add(200, reset_to_shortcuts_cb, cm);
     return FALSE;
@@ -960,7 +1019,49 @@ static gboolean on_catapps_leave(GtkWidget *w, GdkEventCrossing *ev, gpointer ud
     (void)w;
     if (ev->detail == GDK_NOTIFY_INFERIOR) return FALSE;
     CM *cm = (CM *)ud;
-    if (cm->showing_all || cm->showing_favorites) return FALSE;
+    if (cm->showing_all || cm->inhibit_reset) return FALSE;
+    if (!cm->leave_timer)
+        cm->leave_timer = g_timeout_add(200, reset_to_shortcuts_cb, cm);
+    return FALSE;
+}
+
+static gboolean on_applist_motion(GtkWidget *w, GdkEventMotion *ev, gpointer ud)
+{
+    (void)ud;
+    GtkListBoxRow *row = gtk_list_box_get_row_at_y(GTK_LIST_BOX(w), (gint)ev->y);
+    if (row)
+        gtk_list_box_select_row(GTK_LIST_BOX(w), row);
+    else
+        gtk_list_box_unselect_all(GTK_LIST_BOX(w));
+    return FALSE;
+}
+
+static gboolean on_applist_leave(GtkWidget *w, GdkEventCrossing *ev, gpointer ud)
+{
+    (void)ud;
+    if (ev->detail == GDK_NOTIFY_INFERIOR) return FALSE;
+    gtk_list_box_unselect_all(GTK_LIST_BOX(w));
+    return FALSE;
+}
+
+static gboolean on_favorites_enter(GtkWidget *w, GdkEventCrossing *ev, gpointer ud)
+{
+    (void)w;
+    if (ev->detail == GDK_NOTIFY_INFERIOR) return FALSE;
+    CM *cm = (CM *)ud;
+    if (cm->leave_timer) {
+        g_source_remove(cm->leave_timer);
+        cm->leave_timer = 0;
+    }
+    return FALSE;
+}
+
+static gboolean on_favorites_leave(GtkWidget *w, GdkEventCrossing *ev, gpointer ud)
+{
+    (void)w;
+    if (ev->detail == GDK_NOTIFY_INFERIOR) return FALSE;
+    CM *cm = (CM *)ud;
+    if (cm->inhibit_reset) return FALSE;
     if (!cm->leave_timer)
         cm->leave_timer = g_timeout_add(200, reset_to_shortcuts_cb, cm);
     return FALSE;
@@ -1022,7 +1123,6 @@ static GtkWidget *build_popup(CM *cm)
     g_signal_connect(cm->cats_lb, "motion-notify-event", G_CALLBACK(on_cats_motion), cm);
     g_signal_connect(cm->cats_lb, "leave-notify-event",  G_CALLBACK(on_cats_leave),  cm);
     GtkIconTheme *th = gtk_icon_theme_get_default();
-    (void)th;
     populate_cats_lb(cm);
     gtk_container_add(GTK_CONTAINER(cats_scroll), cm->cats_lb);
     gtk_stack_add_named(GTK_STACK(cm->left_stack), cats_scroll, "cats");
@@ -1043,46 +1143,19 @@ static GtkWidget *build_popup(CM *cm)
 
     gtk_box_pack_start(GTK_BOX(middle), gtk_separator_new(GTK_ORIENTATION_VERTICAL), FALSE, FALSE, 0);
 
-    cm->right_stack = gtk_stack_new();
-    gtk_stack_set_transition_type(GTK_STACK(cm->right_stack), GTK_STACK_TRANSITION_TYPE_NONE);
-    gtk_widget_set_size_request(cm->right_stack, 170, -1);
-    gtk_box_pack_start(GTK_BOX(middle), cm->right_stack, FALSE, FALSE, 0);
-
-    gtk_stack_add_named(GTK_STACK(cm->right_stack), build_right_shortcuts(cm), "shortcuts");
-
-    GtkWidget *catapps_scroll = gtk_scrolled_window_new(NULL, NULL);
-    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(catapps_scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
-    cm->cat_apps_lb = gtk_list_box_new();
-    gtk_list_box_set_selection_mode(GTK_LIST_BOX(cm->cat_apps_lb), GTK_SELECTION_NONE);
-    g_signal_connect(cm->cat_apps_lb, "row-activated",      G_CALLBACK(on_app_activated),      cm);
-    g_signal_connect(cm->cat_apps_lb, "button-press-event", G_CALLBACK(on_listbox_right_click), cm);
-    gtk_widget_add_events(cm->cat_apps_lb, GDK_ENTER_NOTIFY_MASK | GDK_LEAVE_NOTIFY_MASK);
-    g_signal_connect(cm->cat_apps_lb, "enter-notify-event", G_CALLBACK(on_catapps_enter), cm);
-    g_signal_connect(cm->cat_apps_lb, "leave-notify-event", G_CALLBACK(on_catapps_leave), cm);
-    gtk_container_add(GTK_CONTAINER(catapps_scroll), cm->cat_apps_lb);
-    gtk_stack_add_named(GTK_STACK(cm->right_stack), catapps_scroll, "catapps");
-
-    GtkWidget *fav_scroll = gtk_scrolled_window_new(NULL, NULL);
-    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(fav_scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
-    cm->favorites_lb = gtk_list_box_new();
-    gtk_list_box_set_selection_mode(GTK_LIST_BOX(cm->favorites_lb), GTK_SELECTION_NONE);
-    g_signal_connect(cm->favorites_lb, "row-activated",      G_CALLBACK(on_app_activated),      cm);
-    g_signal_connect(cm->favorites_lb, "button-press-event", G_CALLBACK(on_listbox_right_click), cm);
-    gtk_container_add(GTK_CONTAINER(fav_scroll), cm->favorites_lb);
-    gtk_stack_add_named(GTK_STACK(cm->right_stack), fav_scroll, "favorites");
-    gtk_stack_set_visible_child_name(GTK_STACK(cm->right_stack), "shortcuts");
-
-    gtk_box_pack_start(GTK_BOX(frame), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL), FALSE, FALSE, 0);
-    GtkWidget *footer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
-    gtk_container_set_border_width(GTK_CONTAINER(footer), 6);
-    gtk_style_context_add_class(gtk_widget_get_style_context(footer), "cm-footer");
+    GtkWidget *right_vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_widget_set_size_request(right_vbox, 230, -1);
+    gtk_box_pack_start(GTK_BOX(middle), right_vbox, FALSE, FALSE, 0);
 
     cm->fav_btn = gtk_toggle_button_new();
     gtk_button_set_relief(GTK_BUTTON(cm->fav_btn), GTK_RELIEF_NONE);
+    gtk_widget_set_margin_top(cm->fav_btn, 4);
+    gtk_widget_set_margin_start(cm->fav_btn, 4);
+    gtk_widget_set_margin_end(cm->fav_btn, 4);
     {
-        GtkWidget *fav_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-        GdkPixbuf *pb = gtk_icon_theme_load_icon(th, "emblem-favorite", 16, GTK_ICON_LOOKUP_FORCE_SIZE, NULL);
-        if (!pb) pb = gtk_icon_theme_load_icon(th, "starred", 16, GTK_ICON_LOOKUP_FORCE_SIZE, NULL);
+        GtkWidget *fav_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+        GdkPixbuf *pb = gtk_icon_theme_load_icon(th, "emblem-favorite", 20, GTK_ICON_LOOKUP_FORCE_SIZE, NULL);
+        if (!pb) pb = gtk_icon_theme_load_icon(th, "starred", 20, GTK_ICON_LOOKUP_FORCE_SIZE, NULL);
         gtk_box_pack_start(GTK_BOX(fav_box),
                            pb ? gtk_image_new_from_pixbuf(pb)
                               : gtk_image_new_from_icon_name("emblem-favorite", GTK_ICON_SIZE_MENU),
@@ -1092,7 +1165,67 @@ static GtkWidget *build_popup(CM *cm)
         gtk_container_add(GTK_CONTAINER(cm->fav_btn), fav_box);
     }
     g_signal_connect(cm->fav_btn, "clicked", G_CALLBACK(on_fav_btn_clicked), cm);
-    gtk_box_pack_start(GTK_BOX(footer), cm->fav_btn, FALSE, FALSE, 0);
+    gtk_widget_add_events(cm->fav_btn, GDK_ENTER_NOTIFY_MASK | GDK_LEAVE_NOTIFY_MASK);
+    g_signal_connect(cm->fav_btn, "enter-notify-event", G_CALLBACK(on_fav_enter), cm);
+    g_signal_connect(cm->fav_btn, "leave-notify-event",  G_CALLBACK(on_fav_leave),  cm);
+    gtk_box_pack_start(GTK_BOX(right_vbox), cm->fav_btn, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(right_vbox), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL), FALSE, FALSE, 2);
+
+    cm->right_stack = gtk_stack_new();
+    gtk_stack_set_transition_type(GTK_STACK(cm->right_stack), GTK_STACK_TRANSITION_TYPE_NONE);
+    gtk_box_pack_start(GTK_BOX(right_vbox), cm->right_stack, TRUE, TRUE, 0);
+
+    gtk_stack_add_named(GTK_STACK(cm->right_stack), build_right_shortcuts(cm), "shortcuts");
+
+    cm->catapps_scroll = gtk_scrolled_window_new(NULL, NULL);
+    GtkWidget *catapps_scroll = cm->catapps_scroll;
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(catapps_scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    cm->cat_apps_lb = gtk_list_box_new();
+    gtk_list_box_set_selection_mode(GTK_LIST_BOX(cm->cat_apps_lb), GTK_SELECTION_SINGLE);
+    g_signal_connect(cm->cat_apps_lb, "row-activated",      G_CALLBACK(on_app_activated),      cm);
+    g_signal_connect(cm->cat_apps_lb, "button-press-event", G_CALLBACK(on_listbox_right_click), cm);
+    gtk_widget_add_events(cm->cat_apps_lb, GDK_POINTER_MOTION_MASK | GDK_LEAVE_NOTIFY_MASK);
+    g_signal_connect(cm->cat_apps_lb, "motion-notify-event", G_CALLBACK(on_applist_motion), NULL);
+    g_signal_connect(cm->cat_apps_lb, "leave-notify-event",  G_CALLBACK(on_applist_leave),  NULL);
+    gtk_container_add(GTK_CONTAINER(catapps_scroll), cm->cat_apps_lb);
+    gtk_widget_add_events(catapps_scroll, GDK_ENTER_NOTIFY_MASK | GDK_LEAVE_NOTIFY_MASK);
+    g_signal_connect(catapps_scroll, "enter-notify-event", G_CALLBACK(on_catapps_enter), cm);
+    g_signal_connect(catapps_scroll, "leave-notify-event", G_CALLBACK(on_catapps_leave), cm);
+    gtk_stack_add_named(GTK_STACK(cm->right_stack), catapps_scroll, "catapps");
+
+    cm->fav_scroll = gtk_scrolled_window_new(NULL, NULL);
+    GtkWidget *fav_scroll = cm->fav_scroll;
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(fav_scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    cm->favorites_lb = gtk_list_box_new();
+    gtk_list_box_set_selection_mode(GTK_LIST_BOX(cm->favorites_lb), GTK_SELECTION_SINGLE);
+    g_signal_connect(cm->favorites_lb, "row-activated",      G_CALLBACK(on_app_activated),      cm);
+    g_signal_connect(cm->favorites_lb, "button-press-event", G_CALLBACK(on_listbox_right_click), cm);
+    gtk_widget_add_events(cm->favorites_lb, GDK_POINTER_MOTION_MASK | GDK_LEAVE_NOTIFY_MASK);
+    g_signal_connect(cm->favorites_lb, "motion-notify-event", G_CALLBACK(on_applist_motion), NULL);
+    g_signal_connect(cm->favorites_lb, "leave-notify-event",  G_CALLBACK(on_applist_leave),  NULL);
+    gtk_container_add(GTK_CONTAINER(fav_scroll), cm->favorites_lb);
+    gtk_widget_add_events(fav_scroll, GDK_ENTER_NOTIFY_MASK | GDK_LEAVE_NOTIFY_MASK);
+    g_signal_connect(fav_scroll, "enter-notify-event", G_CALLBACK(on_favorites_enter), cm);
+    g_signal_connect(fav_scroll, "leave-notify-event", G_CALLBACK(on_favorites_leave), cm);
+    gtk_stack_add_named(GTK_STACK(cm->right_stack), fav_scroll, "favorites");
+    gtk_stack_set_visible_child_name(GTK_STACK(cm->right_stack), "shortcuts");
+
+    gtk_box_pack_start(GTK_BOX(frame), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL), FALSE, FALSE, 0);
+    GtkWidget *footer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_container_set_border_width(GTK_CONTAINER(footer), 6);
+    gtk_style_context_add_class(gtk_widget_get_style_context(footer), "cm-footer");
+
+    {
+        GtkWidget *run_btn = gtk_button_new();
+        gtk_button_set_relief(GTK_BUTTON(run_btn), GTK_RELIEF_NONE);
+        GtkWidget *run_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+        gtk_container_set_border_width(GTK_CONTAINER(run_box), 2);
+        gtk_box_pack_start(GTK_BOX(run_box), make_icon_image(th, "system-run", 16), FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(run_box), gtk_label_new("Ejecutar..."), FALSE, FALSE, 0);
+        gtk_container_add(GTK_CONTAINER(run_btn), run_box);
+        g_signal_connect(run_btn, "clicked", G_CALLBACK(on_run_clicked), cm);
+        gtk_box_pack_start(GTK_BOX(footer), run_btn, FALSE, FALSE, 0);
+    }
 
     GtkWidget *logout_btn = gtk_button_new();
     gtk_button_set_relief(GTK_BUTTON(logout_btn), GTK_RELIEF_NONE);
