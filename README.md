@@ -58,7 +58,7 @@ Clic derecho en el botón del panel → **Configurar**:
 
 ## Idioma
 
-La interfaz del menú está en **español**. Los nombres y descripciones de las aplicaciones aparecen en el idioma que cada programa tenga configurado para tu sistema. Los nombres de las categorías (Internet, Multimedia, etc.) también se adaptan al idioma del sistema si el paquete `gnome-menus` tiene traducción disponible para ese idioma.
+La interfaz del menú soporta **español e inglés** y cambia automáticamente según el idioma configurado en el sistema. Los nombres y descripciones de las aplicaciones también se muestran en el idioma del sistema, igual que los nombres de las categorías.
 
 ---
 

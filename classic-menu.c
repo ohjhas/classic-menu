@@ -11,6 +11,19 @@
 #include <libfm-1.0/fm.h>
 #include <libfm-1.0/fm-file-properties.h>
 
+static gboolean use_english = FALSE;
+
+static void detect_lang(void)
+{
+    const gchar * const *names = g_get_language_names();
+    for (gint i = 0; names[i]; i++) {
+        if (g_str_has_prefix(names[i], "en")) { use_english = TRUE;  return; }
+        if (g_str_has_prefix(names[i], "es")) { use_english = FALSE; return; }
+    }
+}
+
+#define TR(es, en) (use_english ? (en) : (es))
+
 typedef struct { const gchar *key, *label, *icon; } Cat;
 static const Cat CATS[] = {
     { "Network",     "Internet",     "applications-internet"    },
@@ -256,12 +269,12 @@ static void show_app_context_menu(CM *cm, GAppInfo *info, GdkEventButton *ev)
     gboolean fav = is_favorite(cm, g_app_info_get_id(info));
     GtkWidget *menu = gtk_menu_new();
     CTX_ITEM(menu, "  Propiedades",           on_ctx_properties,  cm, info);
-    CTX_ITEM(menu, "  Añadir al escritorio",  on_ctx_add_desktop, cm, info);
+    CTX_ITEM(menu, TR("  Añadir al escritorio", "  Add to desktop"),  on_ctx_add_desktop, cm, info);
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
     if (fav)
-        CTX_ITEM(menu, "✕  Quitar de favoritos", on_ctx_rem_fav, cm, info);
+        CTX_ITEM(menu, TR("✕  Quitar de favoritos", "✕  Remove from favorites"), on_ctx_rem_fav, cm, info);
     else
-        CTX_ITEM(menu, "★  Agregar a favoritos", on_ctx_add_fav, cm, info);
+        CTX_ITEM(menu, TR("★  Agregar a favoritos", "★  Add to favorites"), on_ctx_add_fav, cm, info);
     gtk_widget_show_all(menu);
     g_signal_connect(menu, "hide", G_CALLBACK(on_ctx_menu_hide), cm);
     gtk_menu_popup_at_pointer(GTK_MENU(menu), (GdkEvent *)ev);
@@ -363,7 +376,7 @@ static void refresh_favorites(CM *cm)
     }
     if (!any) {
         GtkWidget *row = gtk_list_box_row_new();
-        GtkWidget *lbl = gtk_label_new("Sin favoritos aún");
+        GtkWidget *lbl = gtk_label_new(TR("Sin favoritos aún", "No favorites yet"));
         gtk_widget_set_margin_top(lbl, 6);
         gtk_widget_set_sensitive(lbl, FALSE);
         gtk_container_add(GTK_CONTAINER(row), lbl);
@@ -392,7 +405,7 @@ static void reset_view(CM *cm)
     cm->showing_all = FALSE;
     cm->sel_cat = NULL;
     cm->showing_favorites = FALSE;
-    gtk_button_set_label(GTK_BUTTON(cm->toggle_btn), "☰  Todas las apps");
+    gtk_button_set_label(GTK_BUTTON(cm->toggle_btn), TR("☰  Todas las apps", "☰  All apps"));
     gtk_widget_set_sensitive(cm->toggle_btn, TRUE);
     gtk_stack_set_visible_child_name(GTK_STACK(cm->left_stack),  "cats");
     gtk_stack_set_visible_child_name(GTK_STACK(cm->right_stack), "shortcuts");
@@ -505,7 +518,7 @@ static void populate_cat_apps(CM *cm, const gchar *key)
     GList *apps = g_hash_table_lookup(cm->apps_by_cat, key);
     if (!apps) {
         GtkWidget *row = gtk_list_box_row_new();
-        GtkWidget *lbl = gtk_label_new("Sin aplicaciones");
+        GtkWidget *lbl = gtk_label_new(TR("Sin aplicaciones", "No applications"));
         gtk_widget_set_margin_top(lbl, 12);
         gtk_container_add(GTK_CONTAINER(row), lbl);
         gtk_list_box_row_set_activatable(GTK_LIST_BOX_ROW(row), FALSE);
@@ -545,13 +558,13 @@ static void on_toggle_view(GtkButton *btn, gpointer ud)
     CM *cm = (CM *)ud;
     cm->showing_all = !cm->showing_all;
     if (cm->showing_all) {
-        gtk_button_set_label(GTK_BUTTON(cm->toggle_btn), "←  Categorías");
+        gtk_button_set_label(GTK_BUTTON(cm->toggle_btn), TR("←  Categorías", "←  Categories"));
         gtk_stack_set_visible_child_name(GTK_STACK(cm->left_stack),  "all");
         gtk_stack_set_visible_child_name(GTK_STACK(cm->right_stack), "shortcuts");
         cm->sel_cat = NULL;
         gtk_list_box_unselect_all(GTK_LIST_BOX(cm->cats_lb));
     } else {
-        gtk_button_set_label(GTK_BUTTON(cm->toggle_btn), "☰  Todas las apps");
+        gtk_button_set_label(GTK_BUTTON(cm->toggle_btn), TR("☰  Todas las apps", "☰  All apps"));
         gtk_stack_set_visible_child_name(GTK_STACK(cm->left_stack),  "cats");
         gtk_stack_set_visible_child_name(GTK_STACK(cm->right_stack), "shortcuts");
     }
@@ -644,13 +657,13 @@ static void on_run_clicked(GtkButton *btn, gpointer ud)
     CM *cm = (CM *)ud;
     hide_popup(cm);
     GtkWidget *dlg = gtk_dialog_new_with_buttons(
-        "Ejecutar", NULL, GTK_DIALOG_MODAL,
-        "_Cancelar", GTK_RESPONSE_CANCEL,
-        "_Ejecutar", GTK_RESPONSE_OK, NULL);
+        TR("Ejecutar", "Run"), NULL, GTK_DIALOG_MODAL,
+        TR("_Cancelar", "_Cancel"), GTK_RESPONSE_CANCEL,
+        TR("_Ejecutar", "_Run"),    GTK_RESPONSE_OK, NULL);
     gtk_window_set_default_size(GTK_WINDOW(dlg), 420, -1);
     gtk_dialog_set_default_response(GTK_DIALOG(dlg), GTK_RESPONSE_OK);
     GtkWidget *entry = gtk_entry_new();
-    gtk_entry_set_placeholder_text(GTK_ENTRY(entry), "Ingresa un comando...");
+    gtk_entry_set_placeholder_text(GTK_ENTRY(entry), TR("Ingresa un comando...", "Enter a command..."));
     gtk_entry_set_activates_default(GTK_ENTRY(entry), TRUE);
     GtkWidget *ca = gtk_dialog_get_content_area(GTK_DIALOG(dlg));
     gtk_container_set_border_width(GTK_CONTAINER(ca), 16);
@@ -668,14 +681,14 @@ static GtkWidget *build_right_shortcuts(CM *cm)
     GtkWidget *vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     GtkIconTheme *th = gtk_icon_theme_get_default();
 
-    typedef struct { const gchar *lbl, *icon; GUserDirectory dir; gboolean home; } SC;
+    typedef struct { const gchar *es, *en, *icon; GUserDirectory dir; gboolean home; } SC;
     static const SC SCS[] = {
-        { "Carpeta personal", "user-home",        0,                          TRUE  },
-        { "Documentos",       "folder-documents", G_USER_DIRECTORY_DOCUMENTS, FALSE },
-        { "Imágenes",         "folder-pictures",  G_USER_DIRECTORY_PICTURES,  FALSE },
-        { "Música",           "folder-music",     G_USER_DIRECTORY_MUSIC,     FALSE },
-        { "Vídeos",           "folder-videos",    G_USER_DIRECTORY_VIDEOS,    FALSE },
-        { "Descargas",        "folder-download",  G_USER_DIRECTORY_DOWNLOAD,  FALSE },
+        { "Carpeta personal", "Home folder", "user-home",        0,                          TRUE  },
+        { "Documentos",       "Documents",   "folder-documents", G_USER_DIRECTORY_DOCUMENTS, FALSE },
+        { "Imágenes",         "Pictures",    "folder-pictures",  G_USER_DIRECTORY_PICTURES,  FALSE },
+        { "Música",           "Music",       "folder-music",     G_USER_DIRECTORY_MUSIC,     FALSE },
+        { "Vídeos",           "Videos",      "folder-videos",    G_USER_DIRECTORY_VIDEOS,    FALSE },
+        { "Descargas",        "Downloads",   "folder-download",  G_USER_DIRECTORY_DOWNLOAD,  FALSE },
     };
     for (gsize i = 0; i < G_N_ELEMENTS(SCS); i++) {
         gchar *uri;
@@ -687,7 +700,7 @@ static GtkWidget *build_right_shortcuts(CM *cm)
         }
         if (uri) {
             gtk_box_pack_start(GTK_BOX(vbox),
-                               make_shortcut_btn(th, SCS[i].lbl, SCS[i].icon, uri, cm),
+                               make_shortcut_btn(th, TR(SCS[i].es, SCS[i].en), SCS[i].icon, uri, cm),
                                FALSE, FALSE, 0);
             g_free(uri);
         }
@@ -1082,7 +1095,7 @@ static GtkWidget *build_popup(CM *cm)
     gtk_container_add(GTK_CONTAINER(win), frame);
 
     cm->search_entry = gtk_search_entry_new();
-    gtk_entry_set_placeholder_text(GTK_ENTRY(cm->search_entry), "Buscar programas...");
+    gtk_entry_set_placeholder_text(GTK_ENTRY(cm->search_entry), TR("Buscar programas...", "Search programs..."));
     gtk_widget_set_margin_top(cm->search_entry, 6);
     gtk_widget_set_margin_bottom(cm->search_entry, 6);
     gtk_widget_set_margin_start(cm->search_entry, 8);
@@ -1100,7 +1113,7 @@ static GtkWidget *build_popup(CM *cm)
     gtk_style_context_add_class(gtk_widget_get_style_context(left_vbox), "cm-left");
     gtk_box_pack_start(GTK_BOX(middle), left_vbox, FALSE, FALSE, 0);
 
-    cm->toggle_btn = gtk_button_new_with_label("☰  Todas las apps");
+    cm->toggle_btn = gtk_button_new_with_label(TR("☰  Todas las apps", "☰  All apps"));
     gtk_button_set_relief(GTK_BUTTON(cm->toggle_btn), GTK_RELIEF_NONE);
     gtk_widget_set_margin_top(cm->toggle_btn, 4);
     gtk_widget_set_margin_start(cm->toggle_btn, 4);
@@ -1161,7 +1174,7 @@ static GtkWidget *build_popup(CM *cm)
                               : gtk_image_new_from_icon_name("emblem-favorite", GTK_ICON_SIZE_MENU),
                            FALSE, FALSE, 0);
         if (pb) g_object_unref(pb);
-        gtk_box_pack_start(GTK_BOX(fav_box), gtk_label_new("Favoritos"), FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(fav_box), gtk_label_new(TR("Favoritos", "Favorites")), FALSE, FALSE, 0);
         gtk_container_add(GTK_CONTAINER(cm->fav_btn), fav_box);
     }
     g_signal_connect(cm->fav_btn, "clicked", G_CALLBACK(on_fav_btn_clicked), cm);
@@ -1221,7 +1234,7 @@ static GtkWidget *build_popup(CM *cm)
         GtkWidget *run_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
         gtk_container_set_border_width(GTK_CONTAINER(run_box), 2);
         gtk_box_pack_start(GTK_BOX(run_box), make_icon_image(th, "system-run", 16), FALSE, FALSE, 0);
-        gtk_box_pack_start(GTK_BOX(run_box), gtk_label_new("Ejecutar..."), FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(run_box), gtk_label_new(TR("Ejecutar...", "Run...")), FALSE, FALSE, 0);
         gtk_container_add(GTK_CONTAINER(run_btn), run_box);
         g_signal_connect(run_btn, "clicked", G_CALLBACK(on_run_clicked), cm);
         gtk_box_pack_start(GTK_BOX(footer), run_btn, FALSE, FALSE, 0);
@@ -1232,7 +1245,7 @@ static GtkWidget *build_popup(CM *cm)
     {
         GtkWidget *lb_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
         gtk_box_pack_start(GTK_BOX(lb_box), make_icon_image(th, "system-shutdown", 16), FALSE, FALSE, 0);
-        gtk_box_pack_start(GTK_BOX(lb_box), gtk_label_new("Salir"), FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(lb_box), gtk_label_new(TR("Salir", "Log out")), FALSE, FALSE, 0);
         gtk_container_add(GTK_CONTAINER(logout_btn), lb_box);
     }
     g_signal_connect(logout_btn, "clicked", G_CALLBACK(on_logout_clicked), cm);
@@ -1473,6 +1486,7 @@ static GtkWidget *cm_constructor(LXPanel *panel, config_setting_t *settings)
     g_signal_connect(cm->panel_btn, "button-press-event", G_CALLBACK(on_panel_btn_press), cm);
     gtk_widget_show_all(cm->panel_btn);
 
+    detect_lang();
     cm->popup = build_popup(cm);
     refresh_favorites(cm);
     setup_monitors(cm);
