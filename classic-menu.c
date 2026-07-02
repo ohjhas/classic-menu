@@ -23,6 +23,20 @@ static void detect_lang(void)
     }
 }
 
+/* "lang" en config.ini: "es"/"en" fuerzan el idioma; ausente o "auto"
+ * (o cualquier otro valor) cae a la detección automática de siempre.
+ * Existe porque detect_lang() a veces queda pegado en inglés cuando el
+ * panel arranca antes de que el entorno de sesión exporte LANG/LANGUAGE
+ * correctamente — esto da una vía manual de respaldo. */
+static void apply_lang_pref(GKeyFile *kf)
+{
+    gchar *lang = g_key_file_get_string(kf, "General", "lang", NULL);
+    if (lang && g_strcmp0(lang, "es") == 0)      use_english = FALSE;
+    else if (lang && g_strcmp0(lang, "en") == 0) use_english = TRUE;
+    else                                          detect_lang();
+    g_free(lang);
+}
+
 #define TR(es, en) (use_english ? (en) : (es))
 
 typedef struct { const gchar *key, *label, *icon; } Cat;
@@ -96,6 +110,37 @@ static gchar *key_to_filename(const gchar *key)
 {
     gchar *fn = g_filename_from_utf8(key, -1, NULL, NULL, NULL);
     return fn ? fn : g_strdup(key);
+}
+
+/* gdk_pixbuf_new_from_file_at_scale() puede devolver NULL en silencio si
+ * falta el loader del formato (frecuente en builds i386 armados a mano
+ * donde el cache de gdk-pixbuf-query-loaders quedó desactualizado o
+ * apunta a los loaders de otra arquitectura). Se reintenta con carga
+ * simple + escalado manual y se deja un g_warning con el motivo real,
+ * en vez de fallar sin dejar rastro y dejar el ícono viejo en la barra. */
+static GdkPixbuf *load_scaled_pixbuf(const gchar *filename, gint size)
+{
+    GError *err = NULL;
+    GdkPixbuf *pb = gdk_pixbuf_new_from_file_at_scale(filename, -1, size, TRUE, &err);
+    if (pb) return pb;
+    g_warning("classic-menu: gdk_pixbuf_new_from_file_at_scale falló para %s: %s",
+              filename, err ? err->message : "razón desconocida");
+    g_clear_error(&err);
+
+    GdkPixbuf *raw = gdk_pixbuf_new_from_file(filename, &err);
+    if (!raw) {
+        g_warning("classic-menu: gdk_pixbuf_new_from_file también falló para %s: %s"
+                  " (¿falta el loader de gdk-pixbuf para este formato? probar "
+                  "'sudo gdk-pixbuf-query-loaders --update-cache')",
+                  filename, err ? err->message : "razón desconocida");
+        g_clear_error(&err);
+        return NULL;
+    }
+    gint w = gdk_pixbuf_get_width(raw), h = gdk_pixbuf_get_height(raw);
+    gint nh = size, nw = h > 0 ? (w * size) / h : size;
+    pb = gdk_pixbuf_scale_simple(raw, nw > 0 ? nw : size, nh, GDK_INTERP_BILINEAR);
+    g_object_unref(raw);
+    return pb;
 }
 
 static void inc_usage(const gchar *id)
@@ -1304,11 +1349,14 @@ static void on_icon_chooser_file_set(GtkFileChooserButton *chooser, gpointer ud)
     }
     g_key_file_free(kf); g_free(p);
     gint sz = cm->icon_size > 0 ? cm->icon_size : 24;
-    GdkPixbuf *pb = gdk_pixbuf_new_from_file_at_scale(fn, -1, sz, TRUE, NULL);
+    GdkPixbuf *pb = load_scaled_pixbuf(fn, sz);
     if (pb) {
         gtk_image_set_from_pixbuf(GTK_IMAGE(cm->panel_img), pb);
         g_object_unref(pb);
+        gtk_widget_queue_draw(cm->panel_img);
         gtk_widget_queue_draw(cm->panel_btn);
+    } else {
+        g_warning("classic-menu: no se pudo cargar el ícono elegido (%s); se mantiene el anterior", fn);
     }
     g_free(fn);
 }
@@ -1331,6 +1379,28 @@ static void on_hotkey_check_toggled(GtkToggleButton *btn, gpointer ud)
         grab_super(cm);
     else
         ungrab_super(cm);
+}
+
+static void on_lang_combo_changed(GtkComboBox *combo, gpointer ud)
+{
+    CM *cm = (CM *)ud;
+    gint idx = gtk_combo_box_get_active(combo);
+    const gchar *val = idx == 1 ? "es" : idx == 2 ? "en" : "auto";
+
+    gchar *p = config_file("config.ini");
+    GKeyFile *kf = g_key_file_new();
+    g_key_file_load_from_file(kf, p, G_KEY_FILE_NONE, NULL);
+    g_key_file_set_string(kf, "General", "lang", val);
+    apply_lang_pref(kf);
+    GError *save_err = NULL;
+    if (!g_key_file_save_to_file(kf, p, &save_err)) {
+        g_warning("classic-menu: no se pudo guardar %s: %s", p, save_err->message);
+        g_error_free(save_err);
+    }
+    g_key_file_free(kf); g_free(p);
+
+    if (cm->popup) gtk_widget_destroy(cm->popup);
+    cm->popup = build_popup(cm);
 }
 
 static GtkWidget *cm_config(LXPanel *panel, GtkWidget *instance)
@@ -1385,6 +1455,28 @@ static GtkWidget *cm_config(LXPanel *panel, GtkWidget *instance)
     gtk_label_set_xalign(GTK_LABEL(note), 0.0);
     gtk_widget_set_sensitive(note, FALSE);
     gtk_box_pack_start(GTK_BOX(ca), note, FALSE, FALSE, 0);
+
+    gtk_box_pack_start(GTK_BOX(ca), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL), FALSE, FALSE, 2);
+
+    GtkWidget *lbl_lang = gtk_label_new("Idioma / Language:");
+    gtk_label_set_xalign(GTK_LABEL(lbl_lang), 0.0);
+    gtk_box_pack_start(GTK_BOX(ca), lbl_lang, FALSE, FALSE, 0);
+    GtkWidget *lang_combo = gtk_combo_box_text_new();
+    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(lang_combo), "Automático (según el sistema)");
+    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(lang_combo), "Español");
+    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(lang_combo), "English");
+    gchar *pl = config_file("config.ini"); GKeyFile *klf = g_key_file_new();
+    gint lang_idx = 0;
+    if (g_key_file_load_from_file(klf, pl, G_KEY_FILE_NONE, NULL)) {
+        gchar *lv = g_key_file_get_string(klf, "General", "lang", NULL);
+        if (lv && g_strcmp0(lv, "es") == 0) lang_idx = 1;
+        else if (lv && g_strcmp0(lv, "en") == 0) lang_idx = 2;
+        g_free(lv);
+    }
+    g_key_file_free(klf); g_free(pl);
+    gtk_combo_box_set_active(GTK_COMBO_BOX(lang_combo), lang_idx);
+    g_signal_connect(lang_combo, "changed", G_CALLBACK(on_lang_combo_changed), cm);
+    gtk_box_pack_start(GTK_BOX(ca), lang_combo, FALSE, FALSE, 0);
 
     gtk_widget_show_all(ca);
     return dlg;
@@ -1498,7 +1590,7 @@ static GtkWidget *cm_constructor(LXPanel *panel, config_setting_t *settings)
         gchar *icon_path = g_key_file_get_string(kf, "General", "icon_path", NULL);
         if (icon_path) {
             gchar *icon_fn = key_to_filename(icon_path);
-            pb = gdk_pixbuf_new_from_file_at_scale(icon_fn, -1, cm->icon_size, TRUE, NULL);
+            pb = load_scaled_pixbuf(icon_fn, cm->icon_size);
             g_free(icon_fn);
             g_free(icon_path);
         }
@@ -1507,6 +1599,7 @@ static GtkWidget *cm_constructor(LXPanel *panel, config_setting_t *settings)
         if (!cfg_err) cm->hotkey_enabled = hk;
         else g_error_free(cfg_err);
     }
+    apply_lang_pref(kf);
     g_key_file_free(kf); g_free(p);
 
     GtkIconTheme *th = gtk_icon_theme_get_default();
@@ -1520,7 +1613,6 @@ static GtkWidget *cm_constructor(LXPanel *panel, config_setting_t *settings)
     g_signal_connect(cm->panel_btn, "button-press-event", G_CALLBACK(on_panel_btn_press), cm);
     gtk_widget_show_all(cm->panel_btn);
 
-    detect_lang();
     cm->popup = build_popup(cm);
     refresh_favorites(cm);
     setup_monitors(cm);
