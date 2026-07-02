@@ -5,6 +5,7 @@
 #include <glib.h>
 #include <string.h>
 #include <glib/gstdio.h>
+#include <errno.h>
 #include <X11/Xlib.h>
 #include <X11/keysym.h>
 #include <lxpanel/plugin.h>
@@ -76,9 +77,25 @@ static gchar *config_file(const gchar *name)
     static gchar *dir = NULL;
     if (!dir) {
         dir = g_build_filename(g_get_user_config_dir(), "classic-menu", NULL);
-        g_mkdir_with_parents(dir, 0700);
+        if (g_mkdir_with_parents(dir, 0700) != 0)
+            g_warning("classic-menu: no se pudo crear %s: %s", dir, g_strerror(errno));
     }
     return g_build_filename(dir, name, NULL);
+}
+
+/* GKeyFile exige claves en UTF-8; los nombres de archivo locales no
+ * siempre lo están (p.ej. locales no-UTF8), lo que hacía que la ruta
+ * del ícono se guardara/leyera corrupta y se perdiera al reiniciar. */
+static gchar *filename_to_key(const gchar *fn)
+{
+    gchar *utf8 = g_filename_to_utf8(fn, -1, NULL, NULL, NULL);
+    return utf8 ? utf8 : g_strdup(fn);
+}
+
+static gchar *key_to_filename(const gchar *key)
+{
+    gchar *fn = g_filename_from_utf8(key, -1, NULL, NULL, NULL);
+    return fn ? fn : g_strdup(key);
 }
 
 static void inc_usage(const gchar *id)
@@ -1277,8 +1294,14 @@ static void on_icon_chooser_file_set(GtkFileChooserButton *chooser, gpointer ud)
     if (!fn) return;
     gchar *p = config_file("config.ini"); GKeyFile *kf = g_key_file_new();
     g_key_file_load_from_file(kf, p, G_KEY_FILE_NONE, NULL);
-    g_key_file_set_string(kf, "General", "icon_path", fn);
-    g_key_file_save_to_file(kf, p, NULL);
+    gchar *fn_key = filename_to_key(fn);
+    g_key_file_set_string(kf, "General", "icon_path", fn_key);
+    g_free(fn_key);
+    GError *save_err = NULL;
+    if (!g_key_file_save_to_file(kf, p, &save_err)) {
+        g_warning("classic-menu: no se pudo guardar %s: %s", p, save_err->message);
+        g_error_free(save_err);
+    }
     g_key_file_free(kf); g_free(p);
     gint sz = cm->icon_size > 0 ? cm->icon_size : 24;
     GdkPixbuf *pb = gdk_pixbuf_new_from_file_at_scale(fn, -1, sz, TRUE, NULL);
@@ -1298,7 +1321,11 @@ static void on_hotkey_check_toggled(GtkToggleButton *btn, gpointer ud)
     GKeyFile *kf = g_key_file_new();
     g_key_file_load_from_file(kf, p, G_KEY_FILE_NONE, NULL);
     g_key_file_set_boolean(kf, "General", "hotkey_enabled", cm->hotkey_enabled);
-    g_key_file_save_to_file(kf, p, NULL);
+    GError *save_err = NULL;
+    if (!g_key_file_save_to_file(kf, p, &save_err)) {
+        g_warning("classic-menu: no se pudo guardar %s: %s", p, save_err->message);
+        g_error_free(save_err);
+    }
     g_key_file_free(kf); g_free(p);
     if (cm->hotkey_enabled)
         grab_super(cm);
@@ -1330,7 +1357,12 @@ static GtkWidget *cm_config(LXPanel *panel, GtkWidget *instance)
     gchar *p = config_file("config.ini"); GKeyFile *kf = g_key_file_new();
     if (g_key_file_load_from_file(kf, p, G_KEY_FILE_NONE, NULL)) {
         gchar *cur = g_key_file_get_string(kf, "General", "icon_path", NULL);
-        if (cur) { gtk_file_chooser_set_filename(GTK_FILE_CHOOSER(chooser), cur); g_free(cur); }
+        if (cur) {
+            gchar *cur_fn = key_to_filename(cur);
+            gtk_file_chooser_set_filename(GTK_FILE_CHOOSER(chooser), cur_fn);
+            g_free(cur_fn);
+            g_free(cur);
+        }
     }
     g_key_file_free(kf); g_free(p);
     g_signal_connect(chooser, "file-set", G_CALLBACK(on_icon_chooser_file_set), cm);
@@ -1465,7 +1497,9 @@ static GtkWidget *cm_constructor(LXPanel *panel, config_setting_t *settings)
     if (g_key_file_load_from_file(kf, p, G_KEY_FILE_NONE, NULL)) {
         gchar *icon_path = g_key_file_get_string(kf, "General", "icon_path", NULL);
         if (icon_path) {
-            pb = gdk_pixbuf_new_from_file_at_scale(icon_path, -1, cm->icon_size, TRUE, NULL);
+            gchar *icon_fn = key_to_filename(icon_path);
+            pb = gdk_pixbuf_new_from_file_at_scale(icon_fn, -1, cm->icon_size, TRUE, NULL);
+            g_free(icon_fn);
             g_free(icon_path);
         }
         GError *cfg_err = NULL;

@@ -56,6 +56,20 @@ Clic derecho en el botón del panel → **Configurar**:
 
 ---
 
+## Archivo de configuración
+
+Los ajustes (ícono del panel, atajo de teclado) y los favoritos se guardan en:
+
+```
+~/.config/classic-menu/config.ini
+~/.config/classic-menu/favorites.txt
+~/.config/classic-menu/usage.ini
+```
+
+Es decir, en `/home/<usuario>/.config/classic-menu/`. Se crea automáticamente la primera vez que se abre el menú.
+
+---
+
 ## Idioma
 
 La interfaz del menú soporta **español e inglés** y cambia automáticamente según el idioma configurado en el sistema. Los nombres y descripciones de las aplicaciones también se muestran en el idioma del sistema, igual que los nombres de las categorías.
