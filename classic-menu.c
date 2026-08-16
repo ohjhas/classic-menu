@@ -776,7 +776,7 @@ static void on_logout_clicked(GtkButton *btn, gpointer ud)
     (void)btn;
     CM *cm = (CM *)ud;
     hide_popup(cm);
-    g_spawn_command_line_async("lxsession-logout --banner "/usr/fancy-stuff/logout-banner.png" --side=top", NULL);
+    g_spawn_command_line_async("lxsession-logout --banner /usr/fancy-stuff/logout-banner.png --side=top", NULL);
 }
 
 static gboolean on_popup_button_press(GtkWidget *popup, GdkEventButton *ev, gpointer ud)
