@@ -1,3 +1,5 @@
+# Credits
+This was imported from https://gitlab.com/AnddyCort/classic-menu. All credits to AnddyCort (Andres Cortez) on gitlab.
 # Menú Clásico para LXPanel
 
 Plugin nativo de LXPanel que agrega un botón de inicio estilo Windows XP/7 al panel de LXDE. Hecho para tener un lanzador familiar, funcional y liviano, sin depender de menús externos ni frameworks pesados. Escrito en C puro con GTK3.
