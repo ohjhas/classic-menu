@@ -1,0 +1,32 @@
+name: build classic menu
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: checkout repository
+      uses: actions/checkout@v4
+
+    - name: Install system dependencies
+      run: |
+        sudo apt update
+        sudo apt install build-essential pkg-config libgtk-3-dev libfm-dev libfm-gtk3-dev lxpanel-dev -y
+
+    - name: Compile shared library using Makefile
+      run: make
+
+    - name: Upload generated .so artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: shared-library
+        path: |
+          *.so
+          lib/*.so
+        if-no-files-found: error
